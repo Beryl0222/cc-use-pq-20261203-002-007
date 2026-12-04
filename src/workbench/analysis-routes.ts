@@ -1,5 +1,4 @@
 import { invalid, own, absent, Problem, topics, type Context } from '../types.js';
-import { interpret } from '../semantics/interpret.js';
 import { summarizeTriage, triage } from '../semantics/triage.js';
 import { coverageReport } from '../semantics/coverage.js';
 import { qualify, type Boundaries, type Cohort } from '../semantics/regression.js';
@@ -7,6 +6,7 @@ import { adjudicate, type Annotation } from '../semantics/annotations.js';
 import type { Actor, State } from './state.js';
 import { caseById, current } from './cases.js';
 import * as field from './fields.js';
+import { activeTrial, resolveText } from './resolution.js';
 
 function version(state: State,value: unknown) {
     const id = field.optional(value,v => field.id(v,'词表版本')) ?? state.livePolicy;
@@ -63,12 +63,17 @@ function bounds(raw: unknown): Boundaries {
 }
 
 export function previewBatch(state: State,data: field.Input) {
-    const policy = version(state,data.version);
+    const explicit = field.optional(data.version,v => field.id(v,'词表版本'));
     const items = messages(data.messages).map(item => {
-        const analysis = interpret(item.text,policy,item.context);
-        return {id:item.id,analysis,disposition:triage(analysis,item.context)};
+        const resolved = resolveText(state,item.text,item.context,explicit);
+        return {id:item.id,analysis:resolved.analysis,disposition:triage(resolved.analysis,item.context)};
     });
-    return {policy:policy.version,items,summary:summarizeTriage(items)};
+    return {
+        policy: explicit ?? state.livePolicy,
+        mode: explicit || !activeTrial(state) ? 'unified' : 'trial',
+        items,
+        summary:summarizeTriage(items),
+    };
 }
 
 export function inspectCoverage(state: State,actor: Actor,data: field.Input) {

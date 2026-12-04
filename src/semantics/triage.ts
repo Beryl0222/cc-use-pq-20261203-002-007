@@ -43,6 +43,21 @@ function language(item: Decision, candidates: Candidate[]): {code: string; quest
     if (item.reason === 'unclear_fallback') {
         return { code:'fallback_attitude',question:`第一选择没有余位时，对${name}是希望安排、希望避开，还是都可以？` };
     }
+    if (item.reason === 'cross_scope_conflict') {
+        return { code:'cross_scope_conflict',question:`同一称呼跨试用与非试用行程，两版词表对${name}的解释相反，请确认各行程的真实意向。` };
+    }
+    if (item.reason === 'cross_scope_alias') {
+        return { code:'cross_scope_alias',question:`该称呼同时指向试用范围内外的行程，请确认${name}具体适用于哪位旅客、哪段行程。` };
+    }
+    if (item.reason === 'term_shadow') {
+        return { code:'term_shadow',question:`新旧词表对这句${name}用语的长短切分不一致，请确认原话指向的席位要求。` };
+    }
+    if (item.reason === 'scope_disagreement') {
+        return { code:'scope_disagreement',question:`两版词表对这句${name}所指行程范围判断不同，请确认它覆盖哪段行程。` };
+    }
+    if (item.reason === 'trial_term_outside_scope') {
+        return { code:'trial_term_outside_scope',question:`该说法只有候选词表能识别，但其行程不在试用范围，请按原词表口径确认${name}要求。` };
+    }
     const inferred = new Set(candidates.map(value => value.reason));
     if (inferred.has('nested_negation') || inferred.has('mixed_cues')) {
         return { code:'unclear_attitude',question:`请用一句话确认对${name}的实际要求。` };

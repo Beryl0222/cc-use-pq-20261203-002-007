@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { listenDesk } from './server.js';
+import { basePolicy } from '../language/policy.js';
 
 const root = await mkdtemp(join(tmpdir(),'rail-preference-'));
 const server = listenDesk(join(root,'desk.json'));
@@ -14,12 +15,12 @@ try {
     assert.ok(address && typeof address !== 'string');
     const base = 'http://127.0.0.1:' + address.port;
     let sequence = 0;
-    const call = async (path: string,input?: unknown) => {
+    const call = async (path: string,input?: unknown, role: 'agent' | 'editor' | 'auditor' = 'agent') => {
         const response = await fetch(base + path,{
             method:input === undefined ? 'GET' : 'POST',
             headers:{
                 'x-desk-user':'demo',
-                'x-desk-role':'agent',
+                'x-desk-role':role,
                 'content-type':'application/json',
                 'idempotency-key':'demo-' + ++sequence,
             },
@@ -49,9 +50,31 @@ try {
     assert.equal(result.lines.length,2);
     assert.deepEqual(result.lines.map((row: {polarity: string; topic: string}) => [row.topic,row.polarity]),
         [['quiet','avoid'],['window','favor']]);
+
+    // 词表试用：仅在去程的静音主题上启用候选词表，返程仍走旧版
+    const trialPolicy = {
+        ...basePolicy,
+        version:'rail-trial',
+        cues:basePolicy.cues.map(item =>
+            item.word === '请不要' ? {...item,polarity:'favor' as const} : item),
+    };
+    await call('/policies',trialPolicy,'editor');
+    const trial = await call('/trials',{
+        candidate:'rail-trial',
+        scope:{legs:['out'],topics:['quiet']},
+        reason:'静音车厢用语先在去程试用',
+    },'editor');
+    assert.equal(trial.status,'active');
+    const trialText = '小贾去程请不要静音车厢。吴老师返程请不要静音车厢。';
+    const traced = await call('/trials/trace',{text:trialText,context},'auditor');
+    assert.equal(traced.resolution.mode,'trial');
+    assert.equal(traced.traces.find((row:{key:string}) => row.key === 'quiet/jia/out').selected,'rail-trial');
+    assert.equal(traced.traces.find((row:{key:string}) => row.key === 'quiet/wu/back').selected,'rail-1');
     console.log(JSON.stringify({
         firstQuestion:first.questions[0].question,
         handoff:result,
+        trialTraces:traced.traces.map((row:{key:string;selected:string;classification:string}) =>
+            ({key:row.key,selected:row.selected,classification:row.classification})),
     },null,2));
 } finally {
     server.closeAllConnections();

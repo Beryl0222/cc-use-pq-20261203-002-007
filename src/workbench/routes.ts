@@ -6,6 +6,11 @@ import { addRevision, caseById, current, handoff, openReview, review } from './c
 import type { Actor, Repository, State } from './state.js';
 import * as field from './fields.js';
 import { caseTriage, checkPolicy, inspectCoverage, previewBatch, reconcileAnnotations } from './analysis-routes.js';
+import { resolveText } from './resolution.js';
+import {
+    adjustTrial, carryover, checkTrialPolicy, listTrials, openTrial,
+    resumeTrial, traceAnalysis, trialResults, withdrawTrial,
+} from './trial-routes.js';
 
 interface Request {
     state: State;
@@ -73,7 +78,11 @@ export const routes: Route[] = [
     },
     {
         method:'POST',pattern:/^\/analyze$/,name:'preview_analysis',readOnly:true,
-        execute: ({state,data}) => interpret(bodyText(data),chosen(state,data.version),field.context(data.context)),
+        execute: ({state,data}) => {
+            const context = field.context(data.context);
+            const explicit = field.optional(data.version,v => field.id(v,'词表版本'));
+            return resolveText(state,bodyText(data),context,explicit).analysis;
+        },
     },
     {
         method:'POST',pattern:/^\/compare$/,name:'compare_analysis',readOnly:true,
@@ -119,9 +128,11 @@ export const routes: Route[] = [
             if (own(state.cases,id)) {
                 conflict('case_exists','工单编号已使用');
             }
+            const context = field.context(data.context);
+            const resolved = resolveText(state,bodyText(data),context);
             const opened = { id,revisions:[],deliveries:[] };
             state.cases[id] = opened;
-            addRevision(opened,bodyText(data),field.context(data.context),policy(state),actor.id);
+            addRevision(opened,bodyText(data),context,resolved.analysis,resolved.resolution,actor.id);
             return opened;
         },
     },
@@ -132,7 +143,8 @@ export const routes: Route[] = [
             const item = caseById(state.cases,ids[0]);
             const base = current(item,field.revision(data.expected));
             const context = data.context === undefined ? base.context : field.context(data.context);
-            return addRevision(item,bodyText(data),context,policy(state),actor.id);
+            const resolved = resolveText(state,bodyText(data),context);
+            return addRevision(item,bodyText(data),context,resolved.analysis,resolved.resolution,actor.id);
         },
     },
     {
@@ -177,6 +189,80 @@ export const routes: Route[] = [
             const version = params.get('version');
             const candidate = chosen(state,version ?? undefined);
             return compare(original.analysis,interpret(original.text,candidate,original.context));
+        },
+    },
+    {
+        method:'GET',pattern:/^\/trials$/,name:'read_trials',
+        execute: ({state,actor}) => {
+            requireRole(actor,'editor','auditor');
+            return listTrials(state);
+        },
+    },
+    {
+        method:'POST',pattern:/^\/trials$/,name:'open_trial',
+        execute: ({state,actor,data}) => openTrial(state,actor,data),
+    },
+    {
+        method:'POST',pattern:/^\/trials\/scope$/,name:'adjust_trial',
+        execute: ({state,actor,data}) => adjustTrial(state,actor,data),
+    },
+    {
+        method:'POST',pattern:/^\/trials\/withdraw$/,name:'withdraw_trial',
+        execute: ({state,actor,data}) => withdrawTrial(state,actor,data),
+    },
+    {
+        method:'POST',pattern:/^\/trials\/resume$/,name:'resume_trial',
+        execute: ({state,actor,data}) => resumeTrial(state,actor,data),
+    },
+    {
+        method:'GET',pattern:/^\/trials\/results$/,name:'read_trial_results',
+        execute: ({state,actor}) => {
+            requireRole(actor,'editor','auditor');
+            return trialResults(state);
+        },
+    },
+    {
+        method:'POST',pattern:/^\/trials\/trace$/,name:'trace_analysis',readOnly:true,
+        execute: ({state,actor,data}) => {
+            requireRole(actor,'auditor','editor','agent');
+            return traceAnalysis(state,data,field.context(data.context));
+        },
+    },
+    {
+        method:'POST',pattern:/^\/quality\/trial-qualification$/,name:'qualify_trial',readOnly:true,
+        execute: ({state,actor,data}) => {
+            const cohorts = field.list(data.cohorts,'语料分组',8,(value) => {
+                const item = field.record(value);
+                return { id:field.id(item.id,'语料分组'), samples:field.list(item.samples,'语料',12,field.sample,1) };
+            },1);
+            const bounds = {
+                maxContradictedRequests:field.optional(data.boundaries,(v) => {
+                    const d = field.record(v);
+                    return field.int(d.maxContradictedRequests ?? 0,'强偏好反转上限',0,20736);
+                }) ?? 0,
+                maxLostLabels:field.optional(data.boundaries,(v) => {
+                    const d = field.record(v);
+                    return field.int(d.maxLostLabels ?? 0,'漏判上限',0,20736);
+                }) ?? 0,
+                maxLostCitations:field.optional(data.boundaries,(v) => {
+                    const d = field.record(v);
+                    return field.int(d.maxLostCitations ?? 0,'出处丢失上限',0,20736);
+                }) ?? 0,
+                maxNewReviews:field.optional(data.boundaries,(v) => {
+                    const d = field.record(v);
+                    return field.int(d.maxNewReviews ?? 0,'新增复核上限',0,20736);
+                }) ?? 0,
+                requiredCohorts:field.list(field.record(data.boundaries ?? {}).requiredCohorts ?? [],
+                    '必须包含的分组',8,(v) => field.id(v,'语料分组')),
+            };
+            return checkTrialPolicy(state,actor,data,cohorts,bounds);
+        },
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/carryover$/,name:'read_carryover',
+        execute: ({state,actor,ids}) => {
+            requireRole(actor,'agent','auditor','editor');
+            return carryover(state,ids[0]);
         },
     },
     {

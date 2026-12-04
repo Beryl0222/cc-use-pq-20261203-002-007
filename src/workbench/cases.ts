@@ -1,13 +1,13 @@
 import { absent, conflict, invalid, own, type Analysis, type Candidate, type Context, type Evidence, type Polarity } from '../types.js';
-import { interpret } from '../semantics/interpret.js';
+import type { ResolutionSnapshot } from '../semantics/trial.js';
 import { validateEvidence } from '../language/normalization.js';
-import type { Policy } from '../language/policy.js';
 
 export interface Revision {
     number: number;
     text: string;
     context: Context;
     analysis: Analysis;
+    resolution: ResolutionSnapshot;
     addedBy: string;
     reviews: Review[];
 }
@@ -35,6 +35,7 @@ export interface HandoffLine {
     leg: string;
     polarity: Polarity;
     strength: string;
+    policyVersion: string;
     evidence: Evidence[];
     conditional: { polarity: Polarity; evidence: Evidence[] }[];
     reviewed: boolean;
@@ -62,12 +63,14 @@ export function current(record: DeskCase, expected?: number): Revision {
     return result;
 }
 
-export function addRevision(record: DeskCase, text: string, context: Context, policy: Policy, by: string) {
+export function addRevision(record: DeskCase, text: string, context: Context,
+    analysis: Analysis, resolution: ResolutionSnapshot, by: string) {
     const next = {
         number: (record.revisions.at(-1)?.number ?? 0) + 1,
         text,
         context,
-        analysis: interpret(text,policy,context),
+        analysis,
+        resolution,
         addedBy: by,
         reviews: [],
     };
@@ -166,6 +169,7 @@ export function handoff(record: DeskCase, expected: number, id: string, actor: s
             leg: decision.leg,
             polarity: previous?.polarity ?? candidate.polarity,
             strength: candidate.strength,
+            policyVersion: candidate.policyVersion,
             evidence: previous?.evidence ? [previous.evidence] : citations(candidate),
             conditional: decision.fallback.filter(item => item.polarity !== 'unknown')
                 .map(item => ({ polarity: item.polarity, evidence: citations(item) })),

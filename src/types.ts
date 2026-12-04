@@ -45,6 +45,17 @@ export interface Candidate {
     findings: Finding[];
     source: 'direct' | 'context';
     reason?: string;
+    policyVersion: string;
+}
+
+export interface DecisionTrace {
+    policyVersion: string;
+    classification: 'trial' | 'base';
+    selected: boolean;
+    status: Decision['status'];
+    reason?: string;
+    candidateIds: string[];
+    evidence: Evidence[];
 }
 
 export interface Decision {
@@ -57,6 +68,8 @@ export interface Decision {
     alternatives: Candidate[];
     status: 'usable' | 'review';
     reason?: string;
+    provenance?: 'trial' | 'base';
+    trace?: DecisionTrace[];
 }
 
 export interface Analysis {

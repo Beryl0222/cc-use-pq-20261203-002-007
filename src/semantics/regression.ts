@@ -38,7 +38,7 @@ function supported(item: Decision | undefined, word: string): boolean {
     return bases.some(candidate => candidate.findings.some(finding => finding.evidence.text === word));
 }
 
-function auditSample(baseline: Policy, proposal: Policy, sample: Sample) {
+export function auditSample(baseline: Policy, proposal: Policy, sample: Sample) {
     const oldAnalysis = interpret(sample.text,baseline,sample.context);
     const newAnalysis = interpret(sample.text,proposal,sample.context);
     const oldDecisions = new Map(oldAnalysis.decisions.map(value => [value.key,value]));

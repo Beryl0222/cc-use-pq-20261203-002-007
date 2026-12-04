@@ -3,12 +3,14 @@ import { dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { basePolicy, validatePolicy, type Policy } from '../language/policy.js';
 import type { DeskCase } from './cases.js';
+import type { Trial } from '../semantics/trial.js';
 import { compareStrings, conflict } from '../types.js';
 
 export interface State {
     livePolicy: string;
     policies: Record<string, Policy>;
     cases: Record<string, DeskCase>;
+    trials: Trial[];
 }
 
 export interface Actor {
@@ -47,7 +49,11 @@ export function hash(value: string): string {
 
 function blank(): Data {
     const policy = validatePolicy(basePolicy);
-    return { schema: 1, state: { livePolicy: policy.version, policies: { [policy.version]: policy }, cases: {} }, entries: [] };
+    return {
+        schema: 1,
+        state: { livePolicy: policy.version, policies: { [policy.version]: policy }, cases: {}, trials: [] },
+        entries: [],
+    };
 }
 
 function load(file: string): Data {
@@ -70,6 +76,7 @@ function load(file: string): Data {
         || document.entries.some((item,index) => item.revision !== index + 1)) {
         throw new Error('工单文件格式不受支持');
     }
+    document.state.trials ??= [];
     return document;
 }
 

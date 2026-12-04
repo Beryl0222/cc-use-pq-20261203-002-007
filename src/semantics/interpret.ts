@@ -57,6 +57,7 @@ function build(document: Normalized, clause: Clause, policy: Policy, scopes: Sco
                 findings: links,
                 source: context ? 'context' : 'direct',
                 reason: context ? 'reported_or_quoted' : signal.reason,
+                policyVersion: policy.version,
             },
         });
     }

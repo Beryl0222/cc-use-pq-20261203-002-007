@@ -1,6 +1,7 @@
-import { invalid, topics, type Context, type Evidence } from '../types.js';
+import { invalid, topics, type Context, type Evidence, type Topic } from '../types.js';
 import { connectorKinds, validatePolicy, type Policy } from '../language/policy.js';
 import type { Expected, Sample } from '../semantics/sample-metrics.js';
+import type { TrialScope } from '../semantics/trial.js';
 import type { Actor } from './state.js';
 import type { IncomingHttpHeaders } from 'node:http';
 
@@ -161,4 +162,27 @@ export function query(params: URLSearchParams,key: string,fallback: number,min: 
         invalid('query_number','查询参数必须为十进制整数');
     }
     return int(Number(value),key,min,max);
+}
+
+export function trialScope(value: unknown, context?: Context): TrialScope {
+    const data = record(value);
+    const scopeTopics = list<Topic>(data.topics,'试用席位主题',topics.length,
+        item => select(item,'席位主题',topics),1);
+    const legId = (item: unknown) => item === '*' ? '*' : id(item,'行程编号');
+    const rawLegs = list(data.legs ?? [],'试用行程',8,legId,0);
+    if (rawLegs.includes('*') && rawLegs.length > 1) {
+        invalid('trial_legs','全部行程（*）不能与具体行程编号同时登记');
+    }
+    if (context) {
+        const known = new Set(context.legs.map(item => item.id));
+        const unknown = rawLegs.filter(id => id !== '*' && !known.has(id));
+        if (unknown.length) {
+            invalid('trial_legs','试用行程必须是已登记的行程：' + unknown.join(', '));
+        }
+    }
+    return { legs: [...new Set(rawLegs)].sort(), topics: [...new Set(scopeTopics)].sort() };
+}
+
+export function reason(value: unknown): string {
+    return text(value,'变更原因',500);
 }
